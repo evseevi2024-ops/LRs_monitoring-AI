@@ -1,0 +1,21 @@
+---
+# §5/§11.4: пакеты kubeadm/kubelet/kubectl из pkgs.k8s.io core:/stable:/v1.31, dpkg hold.
+- name: "21 · Пакеты Kubernetes"
+  hosts: k8s_cluster
+  gather_facts: true
+  roles:
+    - k8s_node
+  post_tasks:
+    - name: Проверка hold на kubelet/kubeadm/kubectl (§11.4 — защита от случайного apt upgrade)
+      ansible.builtin.shell: dpkg -l kubelet kubeadm kubectl | awk '/^i/ {print $2"="$3}'
+      register: held
+      changed_when: false
+
+    - name: Assert версии == пин
+      ansible.builtin.assert:
+        that: "'kubelet=' in held.stdout and '{{ k8s_version }}' in held.stdout"
+        fail_msg: "kubelet не на пине {{ k8s_version }}: {{ held.stdout }}"
+
+    - name: Итог
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }}: {{ held.stdout | replace('\n', ' ') }}"

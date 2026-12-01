@@ -1,0 +1,73 @@
+---
+# Роль os_common: базовая подготовка Debian 12 под k8s-ноду (§4.2, §11.4).
+# Идемпотентна: повторный запуск → changed=0 (все модули copy+notified только при diff).
+- name: Пакеты общего назначения (curl/ca-certificates — обязательны для репо и TLS)
+  ansible.builtin.apt:
+    name: [ca-certificates, curl, gnupg, apt-transport-https, iproute2, dnsutils,
+           vim-tiny, fallocate, stress-ng, lsof]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Отключить swap в /etc/fstab (комментируем строку со swap)
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^(\s*\S+\s+\S+\s+swap\b.*)$'
+    replace: '# \1  # disabled by os_common (§11.4)'
+  register: fstab_swap
+
+- name: Выключить активный swap (идемпотентно: swapoff молчит если swap нет)
+  ansible.builtin.command: swapoff -a
+  changed_when: fstab_swap.changed          # «изменением» считаем только правку fstab
+  when: true
+
+- name: Модули ядра для CNI/bridge → /etc/modules-load.d/k8s.conf
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/k8s.conf
+    content: |
+      overlay
+      br_netfilter
+    mode: "0644"
+
+- name: Загрузить модули сейчас (если ещё не загружены)
+  community.general.modprobe:
+    name: "{{ item }}"
+    state: present
+  loop: [overlay, br_netfilter]
+
+- name: Sysctl для kubernetes → /etc/sysctl.d/99-k8s.conf
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-k8s.conf
+    content: |
+      net.bridge.bridge-nf-call-iptables = 1
+      net.bridge.bridge-nf-call-ip6tables = 1
+      net.ipv4.ip_forward = 1
+    mode: "0644"
+  notify: Reload sysctl
+
+- name: DNS на ноде (§4.2: 1.1.1.1/8.8.8.8, timeout:2 attempts:2)
+  ansible.builtin.copy:
+    dest: /etc/resolv.conf
+    content: |
+      nameserver {{ dns_servers[0] }}
+      nameserver {{ dns_servers[1] }}
+      options timeout:2 attempts:2
+    mode: "0644"
+  when: "'k8s_cluster' in group_names"   # control не трогаем — там может быть systemd-resolved
+
+- name: Проверка резолва registry.k8s.io (§4.2 обязательна)
+  ansible.builtin.command: getent hosts registry.k8s.io
+  register: dns_ok
+  changed_when: false
+  failed_when: dns_ok.rc not in [0]
+  when: "'k8s_cluster' in group_names"
+
+- name: Таймзона Europe/Moscow (§4.2 — нужно для окна корреляции)
+  community.general.timezone:
+    name: "{{ timezone_name }}"
+
+- name: timesyncd активен (синхронизация времени критична для Zabbix/Grafana алертов)
+  ansible.builtin.systemd_service:
+    name: systemd-timesyncd
+    state: started
+    enabled: true

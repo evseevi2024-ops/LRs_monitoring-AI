@@ -1,0 +1,95 @@
+---
+# Оркестратор (§11.5). Порядок = зависимости: ОС → сеть → runtime → кластер → CNI → приложения.
+# Теги соответствуют списку ТЗ. Сброс — отдельным тегом reset, в основной поток не входит.
+
+- name: "00 · Preflight: сбор состояния ВМ (только чтение)"
+  ansible.builtin.import_playbook: playbooks/00-preflight.yml
+  tags: [preflight]
+
+- name: "10 · Подготовка ОС (swap, модули, sysctl, DNS, TZ, пакеты)"
+  ansible.builtin.import_playbook: playbooks/10-os-prepare.yml
+  tags: [os]
+
+- name: "11 · NAT-роутер на master + проверка маршрутов slave"
+  ansible.builtin.import_playbook: playbooks/11-network-nat.yml
+  tags: [network]
+
+- name: "20 · containerd (SystemdCgroup=true, sandbox_image из пина)"
+  ansible.builtin.import_playbook: playbooks/20-containerd.yml
+  tags: [runtime]
+
+- name: "21 · Пакеты k8s (apt pkgs.k8s.io v1.31, dpkg hold)"
+  ansible.builtin.import_playbook: playbooks/21-k8s-packages.yml
+  tags: [cluster]
+
+- name: "30 · kubeadm init на master (--config, три документа)"
+  ansible.builtin.import_playbook: playbooks/30-init-master.yml
+  tags: [cluster]
+
+- name: "31 · Flannel + патч --iface=$(NODE_IP) (§4.3)"
+  ansible.builtin.import_playbook: playbooks/31-cni-flannel.yml
+  tags: [cni]
+
+- name: "32 · kubeadm join worker'ов (свежая команда, без файлов на диске)"
+  ansible.builtin.import_playbook: playbooks/32-join-workers.yml
+  tags: [cluster]
+
+- name: "40 · kubeconfig на control + helm + python3-kubernetes"
+  ansible.builtin.import_playbook: playbooks/40-kubeconfig-control.yml
+  tags: [cluster]
+
+- name: "41 · Helm local-path-provisioner (SC default, WaitForFirstConsumer)"
+  ansible.builtin.import_playbook: playbooks/41-helm-storage.yml
+  tags: [storage]
+
+- name: "50 · PKI: лабораторный CA и сертификаты (§8.1)"
+  ansible.builtin.import_playbook: playbooks/50-pki.yml
+  tags: [pki]
+
+- name: "60 · Zabbix server/web/postgres + proxy + agent2 DS (§9.1)"
+  ansible.builtin.import_playbook: playbooks/60-zabbix.yml
+  tags: [zabbix]
+
+- name: "61 · Настройка Zabbix через API (§13): хосты, SNMP, триггеры, экспорт"
+  ansible.builtin.import_playbook: playbooks/61-zabbix-config-api.yml
+  tags: [zabbix]
+
+- name: "62 · Nginx-демо (2 реплики, /status, /error→500) (§9.2)"
+  ansible.builtin.import_playbook: playbooks/62-nginx-demo.yml
+  tags: [logs]
+
+- name: "63 · SNMPv3 authPriv на всех нодах (§14)"
+  ansible.builtin.import_playbook: playbooks/63-snmpv3.yml
+  tags: [snmp]
+
+- name: "64 · rsyslog TLS mTLS: центральный collector + клиенты нод (§8.2)"
+  ansible.builtin.import_playbook: playbooks/64-rsyslog-tls.yml
+  tags: [logs]
+
+- name: "65 · Fluent Bit → Loki mTLS (§9.3, §9.4)"
+  ansible.builtin.import_playbook: playbooks/65-fluentbit-loki.yml
+  tags: [logs]
+
+- name: "66 · Prometheus + node-exporter + Grafana с провижинингом дашбордов (§9.5)"
+  ansible.builtin.import_playbook: playbooks/66-prometheus-grafana.yml
+  tags: [observability]
+
+- name: "67 · Mailpit + media type Email + actions/эскалации (§9.6, §16)"
+  ansible.builtin.import_playbook: playbooks/67-mailpit-alerts.yml
+  tags: [alerts]
+
+- name: "68 · Плагины ЛР4: check_web.py CronJob + nerdctl ns lab (§9.7)"
+  ansible.builtin.import_playbook: playbooks/68-plugins-containerd.yml
+  tags: [plugins]
+
+- name: "69 · Podman-compose на control (ЛР1*,6*,10*) (§9.8)"
+  ansible.builtin.import_playbook: playbooks/69-podman-compose-control.yml
+  tags: [compose]
+
+- name: "70 · Корреляция ЛР9: комбинированный триггер + Grafana alert A&&B (§17)"
+  ansible.builtin.import_playbook: playbooks/70-correlation.yml
+  tags: [alerts]
+
+- name: "90 · E2E-верификация и матрица приёмки (§18)"
+  ansible.builtin.import_playbook: playbooks/90-verify.yml
+  tags: [verify]

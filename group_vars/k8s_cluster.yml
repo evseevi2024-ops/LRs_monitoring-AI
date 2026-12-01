@@ -1,0 +1,11 @@
+---
+# Общие переменные группы k8s_cluster (§11.3). Наследуются из all/vars.yml; здесь — только групповые.
+# lab_role задаётся per-host в inventory (monitoring-core / app / observability).
+
+# Все ноды кластера: swap выключен, модули/систctl для CNI, containerd с SystemdCgroup
+k8s_apt_key_url: "https://pkgs.k8s.io/core:/stable:/v{{ k8s_minor }}/deb/Release.key"
+k8s_apt_repo_uri: "https://pkgs.k8s.io/core:/stable:/v{{ k8s_minor }}/deb/"
+k8s_packages: ["kubelet", "kubeadm", "kubectl", "cri-tools"]
+
+# Taint control-plane сохраняем (§3: master остаётся tainted) — worker'ы не гоняем на master.
+control_plane_taint_keep: true

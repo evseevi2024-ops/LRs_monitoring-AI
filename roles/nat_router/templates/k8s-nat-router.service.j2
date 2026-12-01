@@ -1,0 +1,16 @@
+[Unit]
+# §4.1: Type=oneshot + RemainAfterExit — правила применяются один раз и «остаются выполненными»,
+# network-online.target гарантирует, что enp0s3 уже поднят (MASQUERADE по несуществующему if не встанет).
+Description=Lab k8s NAT router (masquerade 192.10.1.0/24 via {{ nat_iface | default('enp0s3') }})
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=SRC_NET={{ node_network_cidr | default('192.10.1.0/24') }}
+Environment=OUT_IF={{ nat_iface | default('enp0s3') }}
+ExecStart=/usr/local/sbin/k8s-nat-router.sh
+
+[Install]
+WantedBy=multi-user.target

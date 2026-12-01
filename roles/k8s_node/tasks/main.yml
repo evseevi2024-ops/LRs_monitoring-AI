@@ -1,0 +1,67 @@
+---
+# Роль k8s_node: apt-репозиторий pkgs.k8s.io, пакеты с pin, dpkg hold, KUBELET_EXTRA_ARGS (§4.3).
+# ВАЖНО (§0 запрет 3): в /etc/default/kubelet кладём ТОЛЬКО --node-ip.
+# Никакого --config=… — это ломает cgroup driver и clusterDNS kubeadm.
+- name: Ключ репозитория pkgs.k8s.io (dearmor → /etc/apt/keyrings)
+  ansible.builtin.shell: |
+    set -euo pipefail
+    install -d -m 0755 /etc/apt/keyrings
+    if [ ! -f /etc/apt/keyrings/kubernetes.gpg ]; then
+      curl -fsSL '{{ k8s_apt_key_url }}' | gpg --dearmor -o /etc/apt/keyrings/kubernetes.gpg
+      echo ADDED
+    else
+      echo EXISTS
+    fi
+  args: {executable: /bin/bash}
+  register: keyres
+  changed_when: "'ADDED' in keyres.stdout"
+
+- name: Source-list v{{ k8s_minor }}
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/kubernetes.list
+    content: |
+      deb [signed-by=/etc/apt/keyrings/kubernetes.gpg] {{ k8s_apt_repo_uri }} /
+    mode: "0644"
+
+- name: Установить kubelet/kubeadm/kubectl/cri-tools пина {{ k8s_version }}
+  ansible.builtin.apt:
+    name:
+      - "kubelet={{ k8s_version }}-*"
+      - "kubeadm={{ k8s_version }}-*"
+      - "kubectl={{ k8s_version }}-*"
+      - cri-tools
+    state: present
+    update_cache: true
+
+- name: dpkg --set-selections hold (§11.4)
+  ansible.builtin.command: "dpkg --set-selections"
+  with_items: []          # заглушка не нужна; используем модуль ниже
+  when: false
+
+- name: Поставить пакеты на hold (apt-mark)
+  ansible.builtin.command: "apt-mark hold kubelet kubeadm kubectl"
+  register: holdres
+  changed_when: "'hold' in holdres.stdout or 'was already set' not in holdres.stdout"
+  # apt-mark идемпотентен сам; changed определяем по фактической смене статуса ниже
+
+- name: Проверка hold
+  ansible.builtin.command: apt-mark showhold
+  register: showhold
+  changed_when: false
+  failed_when: "'kubelet' not in showhold.stdout"
+
+- name: /etc/default/kubelet — ТОЛЬКО --node-ip (§4.3, запрет §0.3)
+  ansible.builtin.copy:
+    dest: /etc/default/kubelet
+    content: |
+      # Только node-ip: NAT-адрес 10.0.2.15 одинаков на всех ВМ (§2), kubelet иначе выберет его.
+      # Запрещено добавлять --config=… (§0 запрет 3): ломает cgroup driver и clusterDNS kubeadm.
+      KUBELET_EXTRA_ARGS=--node-ip={{ k8s_node_ip }}
+    mode: "0644"
+  notify: Restart kubelet extra args
+
+- name: kubelet.service включён (стартовать начнём после init/join)
+  ansible.builtin.systemd_service:
+    name: kubelet
+    enabled: true
+    state: started   # до join будет CrashLoop-free wait on config — это нормально для kubeadm-flow

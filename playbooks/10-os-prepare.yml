@@ -1,0 +1,23 @@
+---
+# §11.4 / §4.2: подготовка ОС на всех узлах (включая control — там только утилиты).
+# Хостнеймы уже корректны (§2) — таск hostname НЕ делаем.
+- name: "10 · Подготовка ОС"
+  hosts: all
+  gather_facts: true
+  roles:
+    - os_common          # swap, модули, sysctl, DNS, TZ, timesyncd, базовые пакеты
+  post_tasks:
+    - name: Проверка swap выключен (§11.4 assert)
+      ansible.builtin.assert:
+        that: ansible_swaptotal_mb | int == 0
+        fail_msg: "На {{ inventory_hostname }} активен swap — kubeadm откажет"
+
+    - name: Проверка cgroup v2 (Debian 12 по умолчанию; требуется SystemdCgroup)
+      ansible.builtin.command: stat -fc %T /sys/fs/cgroup
+      register: cg
+      changed_when: false
+      failed_when: cg.stdout != 'cgroup2fs'
+
+    - name: Итог по хосту
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }}: {{ ansible_memtotal_mb }}MiB/{{ ansible_processor_vcpus }}vCPU, cgroup={{ cg.stdout }}, swap=off"

@@ -1,0 +1,58 @@
+---
+# Общие переменные (§11.3 ТЗ). Секретов здесь нет — только vault.yml (§8.4).
+
+# --- Сеть лаборатории (источник истины: §2 ТЗ) ---
+api_endpoint: 192.10.1.1                  # advertise-address apiserver (node-сеть, НЕ NAT 10.0.2.15)
+control_master_ip: 192.168.10.2           # адрес master в хостовой сети control<->master
+node_network_cidr: "192.10.1.0/24"
+node_gateway: 192.10.1.1
+k8s_pod_cidr: "10.244.0.0/16"             # не пересекается с 10.0.2/192.168.10/192.10.1 (§2)
+k8s_service_cidr: "10.96.0.0/12"
+monitoring_namespace: monitoring
+
+# --- Пины версий (верификация: docs/vendor/VERSIONS.md; при drift — менять здесь и нигде более) ---
+k8s_minor: "1.31"
+k8s_version: "1.31.1"                     # kubeadm API v1beta3 (для >=1.32 сверить v1beta4)
+pause_image: "registry.k8s.io/pause:3.10"
+flannel_image_tag: "v0.26.7"
+flannel_manifest_url: "https://github.com/flannel-io/flannel/releases/download/{{ flannel_image_tag }}/kube-flannel.yml"
+helm_version: "v3.16.3"
+helm_checksum_amd64: ""                   # заполняется на control: sha256sum helm.tar.gz (см. Makefile helm-pin)
+localpath_version: "v0.0.30"
+
+zabbix_tag: "alpine-7.0.32"               # 7.0 LTS
+postgres_image: "postgres:16-alpine"
+prometheus_image: "prom/prometheus:v2.55.1"
+loki_image: "grafana/loki:3.5.2"
+grafana_image: "grafana/grafana:11.6.16"
+fluentbit_image: "fluent/fluent-bit:3.2.9"
+node_exporter_image: "quay.io/prometheus/node-exporter:v1.8.2"
+nginx_demo_image: "nginx:1.27-alpine"
+mailpit_image: "axllent/mailpit:v1.31.6"
+plugin_python_image: "python:3.12-alpine"
+zabbix_sender_image: "zabbix/zabbix-sender:{{ zabbix_tag }}"
+
+# --- Порты NodePort (карта §3 ТЗ зафиксирована, на неё ссылается verify) ---
+np_zabbix_web: 30080
+np_zabbix_server: 30051
+np_grafana: 30030
+np_prometheus: 30090
+np_mailpit_ui: 30025
+np_nginx_demo: 30088
+np_rsyslog_tls: 30514
+
+# --- Kubelet-резервации (§6.1). reservedSystemCPUs НЕ задаём (§0 запрет 5) ---
+kubelet_cgroup_driver: systemd
+kube_reserved: {cpu: "100m", memory: "256Mi"}
+system_reserved: {cpu: "100m", memory: "256Mi"}
+eviction_hard: {memory.available: "100Mi", nodefs.available: "10%"}
+
+# --- Прочее окружение ---
+timezone_name: Europe/Moscow              # нужно для окна корреляции 5 мин (§4.2)
+dns_servers: ["1.1.1.1", "8.8.8.8"]
+lab_ca_dir: /root/lab-pki                 # PKI на control, вне git (§8.1)
+central_log_host: slave02                 # rsyslog-central + nginx-demo + proxy + mailpit
+compose_agent_host: "192.168.10.2:30051"  # compose-агент control → server через NAT master (§3)
+
+# --- Флаг гейта для 99-reset.yml (§11.4) ---
+confirm_reset: "no"

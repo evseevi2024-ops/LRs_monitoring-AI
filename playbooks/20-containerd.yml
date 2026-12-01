@@ -1,0 +1,23 @@
+---
+# §5: containerd — пакет Debian 12 (1.6.x), НЕ Docker (§0 запрет 7 про namespaces, runtime = containerd).
+- name: "20 · containerd на всех нодах кластера"
+  hosts: k8s_cluster
+  gather_facts: true
+  roles:
+    - containerd
+  post_tasks:
+    - name: Проверка SystemdCgroup=true в конфиге (§5 — иначе kubelet не стартует на cgroup v2)
+      ansible.builtin.command: grep -c 'SystemdCgroup = true' /etc/containerd/config.toml
+      register: sc
+      changed_when: false
+      failed_when: sc.stdout | int < 1
+
+    - name: Проверка sandbox_image = пин pause (§5)
+      ansible.builtin.command: "grep -q '{{ pause_image }}' /etc/containerd/config.toml && echo found"
+      register: sb
+      changed_when: false
+      failed_when: "'found' not in sb.stdout"
+
+    - name: Итог
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }}: containerd активен, SystemdCgroup=true, sandbox={{ pause_image }}"
