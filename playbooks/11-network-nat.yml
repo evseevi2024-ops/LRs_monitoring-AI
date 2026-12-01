@@ -1,0 +1,48 @@
+---
+# §4.1 NAT-роутер на master (обязателен — у slave нет своего интернета).
+# §4.5: проверка VBox NAT PF здесь не выполняется (это хостовые команды), но проверяется
+# сам факт доступности node-сети и forward.
+- name: "11 · Сеть: NAT-роутер и маршруты"
+  hosts: master
+  gather_facts: true
+  roles:
+    - nat_router
+  post_tasks:
+    - name: Проверка ip_forward=1 (§4.1)
+      ansible.builtin.command: sysctl -n net.ipv4.ip_forward
+      register: fwd
+      changed_when: false
+      failed_when: fwd.stdout != '1'
+
+    - name: Проверка правила conntrack FORWARD (§4.1)
+      ansible.builtin.command: >-
+        iptables -S FORWARD
+      register: fwdrules
+      changed_when: false
+      failed_when: "'-s 192.10.1.0/24 -j ACCEPT' not in fwdrules.stdout"
+
+    - name: Итог сети master
+      ansible.builtin.debug:
+        msg: "NAT активен: {{ node_network_cidr }} via {{ nat_iface }}; НЕ делаем netfilter-persistent save (§4.1)"
+
+- name: "11b · Проверка транзита с worker'ов (slave→internet через master)"
+  hosts: workers
+  gather_facts: false
+  tasks:
+    - name: Default-маршрут существует (§2: уже настроен, только проверяем)
+      ansible.builtin.shell: ip r | grep -E 'default via {{ node_gateway }} dev {{ node_iface }}'
+      register: dflt
+      changed_when: false
+      failed_when: dflt.rc != 0
+
+    - name: Интернет через NAT master (§4.2 curl ∈ {200,401,404})
+      ansible.builtin.shell: >-
+        code=$(curl -sS -o /dev/null -m 15 -w '%{http_code}' https://registry.k8s.io/v2/ || echo 000);
+        case "$code" in 200|401|404) echo "ok:$code"; exit 0;; *) echo "bad:$code"; exit 1;; esac
+      args: {executable: /bin/bash}
+      register: net_check
+      changed_when: false
+
+    - name: Итог по worker
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }}: {{ net_check.stdout }}"

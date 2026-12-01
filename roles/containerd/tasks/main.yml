@@ -1,0 +1,46 @@
+---
+# Роль containerd (§5, §11.4): пакет Debian 12 + config default + правки + restart ДО kubelet.
+- name: Установить containerd из Debian 12 main (1.6.x)
+  ansible.builtin.apt:
+    name: containerd
+    state: present
+
+- name: Получить дефолтный конфиг (только если файла нет — иначе не трогаем ручные правки)
+  ansible.builtin.command: containerd config default
+  args:
+    creates: /tmp/containerd-default.toml
+  register: ctd_default
+  changed_when: ctd_default.rc == 0
+
+- name: Отредактировать конфиг: SystemdCgroup=true и sandbox_image (пин pause)
+  # Правим через sed поверх сгенерированного — copy с content был бы «вечный changed» из-за
+  # версии пакета; здесь результат детерминирован и идемпотентен (grep-guard).
+  ansible.builtin.shell: |
+    set -euo pipefail
+    SRC=/tmp/containerd-default.toml
+    DST=/etc/containerd/config.toml
+    if [ ! -f "$SRC" ]; then containerd config default > "$SRC"; fi
+    sed -e 's/SystemdCgroup = false/SystemdCgroup = true/' \
+        -e 's#sandbox_image = ".*"#sandbox_image = "{{ pause_image }}"#' "$SRC" > /tmp/containerd-new.toml
+    if ! cmp -s /tmp/containerd-new.toml "$DST" 2>/dev/null; then
+      install -m 0644 /tmp/containerd-new.toml "$DST"
+      echo CHANGED
+    else
+      echo OK
+    fi
+  args: {executable: /bin/bash}
+  register: ctd_cfg
+  changed_when: "'CHANGED' in ctd_cfg.stdout"
+
+- name: Включить containerd и перезапустить при смене конфига (restart ДО kubelet — §11.4)
+  # enabled+state одним таском: повторный прогон без изменения конфига → changed=0.
+  ansible.builtin.systemd_service:
+    name: containerd
+    state: "{{ 'restarted' if ctd_cfg.changed else 'started' }}"
+    enabled: true
+
+- name: Убедиться, что юнит active
+  ansible.builtin.command: systemctl is-active containerd
+  register: ctd_active
+  changed_when: false
+  failed_when: ctd_active.stdout != 'active'

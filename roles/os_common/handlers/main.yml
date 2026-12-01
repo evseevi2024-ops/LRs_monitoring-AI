@@ -1,0 +1,4 @@
+---
+- name: Reload sysctl (применяет /etc/sysctl.d/99-k8s.conf без reboot)
+  ansible.builtin.command: sysctl --system
+  changed_when: true

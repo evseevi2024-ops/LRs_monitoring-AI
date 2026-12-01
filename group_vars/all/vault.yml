@@ -1,0 +1,23 @@
+# Секреты — только Ansible Vault (§0 запрет 8, §8.4 ТЗ).
+# Файл зашифрован: ansible-vault edit group_vars/all/vault.yml --vault-password-file .vault-pass
+# В открытом коде (manifests/*.yaml, playbooks) встречаются ТОЛЬКО ссылки vault_*.
+
+# Zabbix-интеграции
+vault_zabbix_admin_password: "CHANGE_ME_Admin!"          # логин Admin в web UI
+vault_zabbix_api_user: "lab-automation"                  # сервисный пользователь API (не Admin)
+vault_zabbix_api_password: "CHANGE_ME_Api!"
+vault_pg_password: "CHANGE_ME_Pg!"                       # пароль БД zabbix-server
+
+# SNMPv3 (§14): authPriv SHA-256/AES128
+vault_snmp_v3_user: "monitoring"
+vault_snmp_v3_auth_passphrase: "CHANGE_ME_SnmpAuth123!"  # ≥8 символов обязательно
+vault_snmp_v3_priv_passphrase: "CHANGE_ME_SnmpPriv123!"  # ≥8 символов обязательно
+
+# rsyslog TLS / Loki mTLS паролей не требуют (PKI); ключи CA — вне git (§8.1)
+
+# Опциональный реальный SMTP/Telegram (§9.6) — по умолчанию не используются
+vault_smtp_host: ""
+vault_smtp_user: ""
+vault_smtp_password: ""
+vault_telegram_bot_token: ""
+vault_telegram_chat_id: ""

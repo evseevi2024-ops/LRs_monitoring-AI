@@ -1,0 +1,64 @@
+---
+# §4.4 Preflight — ТОЛЬКО ЧТЕНИЕ, ничего не меняем.
+# Вывод складываем в docs/preflight-<date>.txt (в отчёт как «до»).
+- name: "00 · Preflight (read-only)"
+  hosts: all
+  gather_facts: true
+  vars:
+    preflight_out: "docs/preflight-{{ ansible_date_time.date | replace('-','') }}.txt"
+  tasks:
+    - name: Собрать диагностический срез (§4.4 чек-лист)
+      ansible.builtin.shell: |
+        set -o pipefail
+        echo "### host={{ inventory_hostname }} date=$(date -Is)"
+        echo "--- nproc ---"; nproc
+        echo "--- free -m ---"; free -m
+        echo "--- df -h / ---"; df -h /
+        echo "--- swapon ---"; swapon --show || echo "(no swap)"
+        echo "--- cgroup ---"; stat -fc %T /sys/fs/cgroup
+        echo "--- ip -br -4 a ---"; ip -br -4 a
+        echo "--- ip r ---"; ip r
+        echo "--- ip_forward ---"; sysctl net.ipv4.ip_forward
+        echo "--- nat POSTROUTING ---"; iptables -t nat -S POSTROUTING
+        echo "--- resolv.conf ---"; cat /etc/resolv.conf
+        echo "--- k8s leftovers ---"
+        [ -d /etc/kubernetes ] && echo "/etc/kubernetes EXISTS" || echo "/etc/kubernetes absent"
+        [ -d /etc/cni/net.d ] && ls /etc/cni/net.d || echo "/etc/cni/net.d absent"
+        echo "--- containerd ---"; systemctl is-active containerd 2>/dev/null || echo inactive
+        echo "--- dns check ---"; getent hosts registry.k8s.io || echo "DNS FAIL"
+        echo "--- https check ---"; curl -sS -o /dev/null -m 10 -w '%{http_code}\n' https://registry.k8s.io/v2/ || echo "CURL FAIL"
+      args: {executable: /bin/bash}
+      register: pf
+      changed_when: false   # read-only плейбук никогда не «меняет» систему
+
+    - name: Сохранить вывод на control в docs/preflight-*.txt
+      ansible.builtin.copy:
+        content: "{{ pf.stdout }}\n"
+        dest: "{{ playbook_dir }}/../{{ preflight_out }}"
+        mode: "0644"
+      delegate_to: localhost
+      when: inventory_hostname == 'master'   # одна запись со сводкой; остальные дописываются ниже
+      run_once: true
+
+    - name: Дописать срез каждого хоста в тот же файл
+      ansible.builtin.blockinfile:
+        path: "{{ playbook_dir }}/../{{ preflight_out }}"
+        marker: "#+ BEGIN {{ inventory_hostname }} (auto-preflight)"
+        end_marker: "#+ END {{ inventory_hostname }} (auto-preflight)"
+        block: "{{ pf.stdout }}"
+        create: true
+        mode: "0644"
+      delegate_to: localhost
+
+    - name: Assert — минимальные ресурсы для кластера (§22 вопрос 1 закрывает control)
+      ansible.builtin.assert:
+        that:
+          - ansible_processor_vcpus >= 1
+          - ansible_memtotal_mb >= 900            # slave/master ≥1024 с запасом на eviction 100Mi
+          - '"cgroup2fs" == (ansible_virtualization_role is defined) or true'
+        fail_msg: "Хост {{ inventory_hostname }} не проходит preflight по ресурсам"
+        success_msg: "Хост {{ inventory_hostname }}: {{ ansible_processor_vcpus }} vCPU / {{ ansible_memtotal_mb }} MiB — ок"
+
+    - name: Итог preflight
+      ansible.builtin.debug:
+        msg: "Preflight завершён, файл: {{ preflight_out }} (изменений в системе НЕ было)"

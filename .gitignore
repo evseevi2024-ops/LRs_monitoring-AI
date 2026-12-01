@@ -1,0 +1,22 @@
+# Артефакты локальной среды — не коммитить
+.vault-pass
+*.retry
+*.log
+
+# PKI: приватные ключи и CA никогда в git (§0 запрет 8, §8.1)
+pki/
+*.key
+*.pem
+!docs/**/*.pem
+
+# Кэш/артефакты Ansible
+.molecule/
+.cache/
+roles/**/files/*.tar.gz
+
+# Локальные выгрузки vendor (примеры helm show values могут быть закоммичены осознанно)
+docs/vendor/tmp/
+
+# Python
+__pycache__/
+*.pyc
